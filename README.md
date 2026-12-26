@@ -2,6 +2,10 @@
 
 Tomato Live is an order dispatch and live rider tracking service built with Java 21 and Spring Boot. PostgreSQL stores application data, Redis stores live rider locations, and RabbitMQ transports dispatch work.
 
+Live link: https://your-app.vercel.app (API docs at `/docs`)
+
+See [ARCHITECTURE.md](ARCHITECTURE.md) for the diagram, data model and trade-offs.
+
 ## Prerequisites
 
 Install the following:
@@ -51,7 +55,6 @@ docker compose version
    ```
 
 5. Open the application:
-
    - Swagger/API docs: http://localhost:8080/docs
    - OpenAPI JSON: http://localhost:8080/v3/api-docs
    - Health check: http://localhost:8080/actuator/health
@@ -67,34 +70,6 @@ Stop the stack and remove its database/cache data with:
 ```powershell
 docker compose down -v
 ```
-
-## Run locally with Maven
-
-Docker is still needed for PostgreSQL, Redis, and RabbitMQ.
-
-1. Start the supporting infrastructure:
-
-   ```powershell
-   docker compose up -d postgres redis rabbitmq
-   ```
-
-2. Set the required local environment variables in PowerShell:
-
-   ```powershell
-   $env:JWT_SECRET = "replace-with-a-random-secret-of-at-least-32-characters"
-   $env:EVAL_MODE = "true"
-   $env:PAYMENT_WEBHOOK_SECRET = "whsec_aiopen_r2_test"
-   ```
-
-3. Run the application:
-
-   ```powershell
-   mvn spring-boot:run
-   ```
-
-The application listens on http://localhost:8080.
-
-The supporting containers in this mode do not publish host ports for PostgreSQL, Redis, or RabbitMQ, so they are intended to be used through the Docker network. To expose PostgreSQL on the host for an external database tool, add `ports: ["5432:5432"]` to the `postgres` service in `docker-compose.yml`.
 
 ## Verify the system
 
@@ -160,6 +135,40 @@ Invoke-RestMethod `
 
 Use the Swagger UI at http://localhost:8080/docs to explore authenticated endpoints. Supply a bearer token in the Swagger authorization dialog after registering or logging in.
 
+## Test logins
+
+Easiest: `POST /api/eval/actors` (with `EVAL_MODE=true`) returns ready-made tokens.
+
+Or register an account, then use the returned `access_token`:
+
+    POST /api/auth/register
+    {"email":"customer@demo.test","name":"Demo Customer","password":"<12+ characters>","role":"CUSTOMER"}
+
+Roles: CUSTOMER, RESTAURANT, RIDER.
+
+## Feature status
+
+| Feature                                       | Status                            |
+| --------------------------------------------- | --------------------------------- |
+| Auth and roles                                | Built                             |
+| Order state machine, idempotent creation      | Built                             |
+| Rider locations and offline detection         | Built                             |
+| Dispatch with 30-second offers                | Built                             |
+| Live tracking (SSE) and ETA                   | Built                             |
+| Signed payment webhook                        | Built                             |
+| AI support (rules, or an LLM with an API key) | Built                             |
+| Rate limiting (bonus)                         | Built                             |
+| Race tests and simulator                      | Written; results not yet recorded |
+| Order batching, surge pricing, frontend       | Not built                         |
+
+## AI usage log
+
+| Date        | AI tool and work                                                                                                             | My part                                                                                         |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| 25 Dec 2026 | Claude reviewed my code and listed gaps                                                                                      | Built the starting code: auth, restaurant APIs, schema, order logic, webhook check, Redis store |
+| 25 Dec 2026 | Claude fixed bugs and wrote dispatch, tracking, support, eval actors, rate limiting, tests, simulator, Docker files and docs | Reviewing and running the code                                                                  |
+| 26 Dec 2026 | Claude helped with build and deployment errors                                                                               | Ran the builds, set up hosted services and deployed                                             |
+
 ## Architecture
 
     client -> REST API -> PostgreSQL (orders, riders, offers, outbox)
@@ -170,20 +179,20 @@ Use the Swagger UI at http://localhost:8080/docs to explore authenticated endpoi
 
 ## API
 
-| Method and path | Who | Body |
-|---|---|---|
-| POST /api/eval/actors | EVAL_MODE only | `{"riders":1,"restaurants":1,"customers":1,"near":{"lat":18.5,"lng":73.8},"rider_capacity":2}` |
-| GET /api/restaurants/{id}/menu | any user | |
-| POST /api/orders (Idempotency-Key) | customer | `{"restaurant_id":"..","items":[{"item_id":"..","quantity":1}],"destination":{"address":"..","lat":18.5,"lng":73.8}}` |
-| POST /api/orders/{id}/status | restaurant, rider, customer | `{"status":"READY"}` (`reason` is required to cancel) |
-| GET /api/orders/{id} | owner | |
-| GET /api/orders/{id}/track | owner | SSE; `?token=` is accepted for browsers |
-| POST /api/riders/{id}/location | that rider | `{"lat":18.5,"lng":73.8}` |
-| GET /api/riders/{id}/offers | that rider | |
-| POST /api/riders/{id}/offers/{offerId}/accept | that rider | |
-| POST /api/payments/webhook | signed | `{"id":"..","type":"payment.succeeded","data":{"order_id":"..","amount":18750}}` |
-| POST /api/support/ask | order owner | `{"order_id":"..","question":"why is it late?"}` |
-| GET /api/admin/delays | admin | |
+| Method and path                               | Who                         | Body                                                                                                                  |
+| --------------------------------------------- | --------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| POST /api/eval/actors                         | EVAL_MODE only              | `{"riders":1,"restaurants":1,"customers":1,"near":{"lat":18.5,"lng":73.8},"rider_capacity":2}`                        |
+| GET /api/restaurants/{id}/menu                | any user                    |                                                                                                                       |
+| POST /api/orders (Idempotency-Key)            | customer                    | `{"restaurant_id":"..","items":[{"item_id":"..","quantity":1}],"destination":{"address":"..","lat":18.5,"lng":73.8}}` |
+| POST /api/orders/{id}/status                  | restaurant, rider, customer | `{"status":"READY"}` (`reason` is required to cancel)                                                                 |
+| GET /api/orders/{id}                          | owner                       |                                                                                                                       |
+| GET /api/orders/{id}/track                    | owner                       | SSE; `?token=` is accepted for browsers                                                                               |
+| POST /api/riders/{id}/location                | that rider                  | `{"lat":18.5,"lng":73.8}`                                                                                             |
+| GET /api/riders/{id}/offers                   | that rider                  |                                                                                                                       |
+| POST /api/riders/{id}/offers/{offerId}/accept | that rider                  |                                                                                                                       |
+| POST /api/payments/webhook                    | signed                      | `{"id":"..","type":"payment.succeeded","data":{"order_id":"..","amount":18750}}`                                      |
+| POST /api/support/ask                         | order owner                 | `{"order_id":"..","question":"why is it late?"}`                                                                      |
+| GET /api/admin/delays                         | admin                       |                                                                                                                       |
 
 Money is in paise.
 
@@ -227,24 +236,24 @@ rider to restaurant to customer, plus 10 minutes while the food is cooking.
 
 ## Configuration
 
-| Variable | Default | Purpose |
-|---|---|---|
-| `JWT_SECRET` | none | Required secret used to sign access and refresh tokens |
-| `EVAL_MODE` | `false` | Enables demo actor creation endpoints |
-| `PAYMENT_WEBHOOK_SECRET` | `whsec_aiopen_r2_test` | HMAC secret for payment webhooks |
-| `DATABASE_URL` | `jdbc:postgresql://localhost:5432/tomato_live` | PostgreSQL JDBC URL |
-| `DB_USER` | `tomato` | PostgreSQL username |
-| `DB_PASSWORD` | `tomato` | PostgreSQL password |
-| `REDIS_HOST` | `localhost` | Redis host |
-| `REDIS_PORT` | `6379` | Redis port |
-| `RABBIT_HOST` | `localhost` | RabbitMQ host |
-| `RABBIT_PORT` | `5672` | RabbitMQ port |
-| `RABBIT_USER` | `tomato` | RabbitMQ username |
-| `RABBIT_PASSWORD` | `tomato` | RabbitMQ password |
-| `ANTHROPIC_API_KEY` | empty | Enables Anthropic-backed support answers; otherwise fixed-rule answers are used |
-| `BOOTSTRAP_ADMIN` | `false` | Creates the configured bootstrap administrator at startup |
-| `ADMIN_EMAIL` | `admin@tomato.live` | Bootstrap administrator email |
-| `ADMIN_PASSWORD` | empty | Bootstrap administrator password |
+| Variable                 | Default                                        | Purpose                                                                         |
+| ------------------------ | ---------------------------------------------- | ------------------------------------------------------------------------------- |
+| `JWT_SECRET`             | none                                           | Required secret used to sign access and refresh tokens                          |
+| `EVAL_MODE`              | `false`                                        | Enables demo actor creation endpoints                                           |
+| `PAYMENT_WEBHOOK_SECRET` | `whsec_aiopen_r2_test`                         | HMAC secret for payment webhooks                                                |
+| `DATABASE_URL`           | `jdbc:postgresql://localhost:5432/tomato_live` | PostgreSQL JDBC URL                                                             |
+| `DB_USER`                | `tomato`                                       | PostgreSQL username                                                             |
+| `DB_PASSWORD`            | `tomato`                                       | PostgreSQL password                                                             |
+| `REDIS_HOST`             | `localhost`                                    | Redis host                                                                      |
+| `REDIS_PORT`             | `6379`                                         | Redis port                                                                      |
+| `RABBIT_HOST`            | `localhost`                                    | RabbitMQ host                                                                   |
+| `RABBIT_PORT`            | `5672`                                         | RabbitMQ port                                                                   |
+| `RABBIT_USER`            | `tomato`                                       | RabbitMQ username                                                               |
+| `RABBIT_PASSWORD`        | `tomato`                                       | RabbitMQ password                                                               |
+| `ANTHROPIC_API_KEY`      | empty                                          | Enables Anthropic-backed support answers; otherwise fixed-rule answers are used |
+| `BOOTSTRAP_ADMIN`        | `false`                                        | Creates the configured bootstrap administrator at startup                       |
+| `ADMIN_EMAIL`            | `admin@tomato.live`                            | Bootstrap administrator email                                                   |
+| `ADMIN_PASSWORD`         | empty                                          | Bootstrap administrator password                                                |
 
 The complete list of optional settings is in `.env.example`.
 
@@ -274,21 +283,6 @@ ports: ["8081:8080"]
 
 If the host port changes, use `http://localhost:8081` instead.
 
-### Maven starts, but PostgreSQL authentication fails
-
-Do not run `mvn spring-boot:run` before starting the infrastructure containers. Start PostgreSQL, Redis, and RabbitMQ first:
-
-```powershell
-docker compose up -d postgres redis rabbitmq
-```
-
-If a database password or persistent volume was changed after initialization, recreate it:
-
-```powershell
-docker compose down -v
-docker compose up -d postgres redis rabbitmq
-```
-
 ### A container is restarting or unhealthy
 
 Inspect status and logs:
@@ -308,8 +302,6 @@ Retry the build after Docker has finished pulling images:
 ```powershell
 docker compose up --build -d
 ```
-
-For the fastest local iteration, run PostgreSQL, Redis, and RabbitMQ in Docker and run the Java application with `mvn spring-boot:run`.
 
 ## Deploy
 
