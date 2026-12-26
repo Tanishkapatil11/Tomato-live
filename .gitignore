@@ -1,0 +1,14 @@
+.env
+.env.*
+!.env.example
+
+target/
+.idea/
+.vscode/
+*.iml
+*.log
+*.tmp
+*.bak
+
+.DS_Store
+Thumbs.db
